@@ -106,11 +106,11 @@ jobs:
           path: |-
             runner-results
             ${{ runner.temp }}/document79-runtimes.txt
-            Legacy.Maliev.DocumentService.Api/bin/Release/net10.0/Legacy.Maliev.DocumentService.Api.dll
-            Legacy.Maliev.DocumentService.Api/bin/Release/net10.0/Legacy.Maliev.DocumentService.Api.pdb
-            Legacy.Maliev.DocumentService.Application/bin/Release/net10.0/Legacy.Maliev.DocumentService.Application.dll
-            Legacy.Maliev.DocumentService.Application/bin/Release/net10.0/Legacy.Maliev.DocumentService.Application.pdb
-            Legacy.Maliev.DocumentService.Tests/bin/Release/net10.0/Legacy.Maliev.DocumentService.Application.dll
-            Legacy.Maliev.DocumentService.Tests/bin/Release/net10.0/Legacy.Maliev.DocumentService.Api.dll
+            Legacy.Maliev.DocumentService.Api/bin/Release/net11.0/Legacy.Maliev.DocumentService.Api.dll
+            Legacy.Maliev.DocumentService.Api/bin/Release/net11.0/Legacy.Maliev.DocumentService.Api.pdb
+            Legacy.Maliev.DocumentService.Application/bin/Release/net11.0/Legacy.Maliev.DocumentService.Application.dll
+            Legacy.Maliev.DocumentService.Application/bin/Release/net11.0/Legacy.Maliev.DocumentService.Application.pdb
+            Legacy.Maliev.DocumentService.Tests/bin/Release/net11.0/Legacy.Maliev.DocumentService.Application.dll
+            Legacy.Maliev.DocumentService.Tests/bin/Release/net11.0/Legacy.Maliev.DocumentService.Api.dll
           if-no-files-found: warn
           retention-days: 7

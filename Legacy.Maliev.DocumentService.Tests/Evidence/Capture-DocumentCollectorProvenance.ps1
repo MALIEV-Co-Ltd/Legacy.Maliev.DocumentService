@@ -141,7 +141,7 @@ $totalBytes = 0L
 $snapshots = @()
 foreach ($assembly in $assemblies) {
     foreach ($location in @('production','test-copy')) {
-        $directory = if ($location -eq 'production') { Join-Path $repository "$assembly/bin/Release/net10.0" } else { $testDirectory }
+        $directory = if ($location -eq 'production') { Join-Path $repository "$assembly/bin/Release/net11.0" } else { $testDirectory }
         foreach ($extension in @('dll','pdb')) {
             $path = Join-Path $directory "$assembly.$extension"
             Assert-Child $path $repository

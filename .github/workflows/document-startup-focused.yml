@@ -42,9 +42,11 @@ jobs:
         uses: MALIEV-Co-Ltd/Legacy.Maliev.Workflows/actions/dotnet-validate@e3a6093324a24968876782153286f52db8b29fd8
         with:
           solution: Legacy.Maliev.DocumentService.slnx
+          dotnet-version: 11.0.100
           use-local-maliev-dependencies: 'true'
       - name: Require all fifteen actual startup cases
         run: |
+          test "$(dotnet --version)" = 11.0.100
           python3 - <<'PY'
           from collections import Counter
           from pathlib import Path

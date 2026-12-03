@@ -190,6 +190,21 @@ public sealed class WorkflowContractTests
             "ref: main # b3e2881d079c675bcaa7bb23511bcaaffc789cce");
     }
 
+    [Theory]
+    [InlineData("          dotnet-version: 10.0.x\n")]
+    [InlineData("          dotnet-version: 11.0.x\n")]
+    [InlineData("")]
+    public void BuildAndTest_RejectsUnexpectedSdkVersion(string replacement)
+    {
+        AssertMutationRejected("          dotnet-version: 11.0.100\n", replacement);
+    }
+
+    [Fact]
+    public void BuildAndTest_RejectsRemovedEffectiveSdkAssertion()
+    {
+        AssertMutationRejected("test \"$(dotnet --version)\" = 11.0.100 && python3", "python3");
+    }
+
     [Fact]
     public void ApiProject_UsesOnlyLegacyServiceDefaults()
     {
@@ -387,7 +402,7 @@ internal static partial class WorkflowContractValidator
         }
 
         RequireScalarValue(gate, "name", "Gate owned production coverage");
-        RequireScalarValue(gate, "run", "python3 scripts/verify-runner-coverage.py runner-results contract-proof/receipt-evidence");
+        RequireScalarValue(gate, "run", "test \"$(dotnet --version)\" = 11.0.100 && python3 scripts/verify-runner-coverage.py runner-results contract-proof/receipt-evidence");
         var cleanup = RequireMapping(steps.Children[6], "private diagnostics cleanup");
         if (cleanup.Children.Count != 4)
         {
@@ -415,12 +430,12 @@ internal static partial class WorkflowContractValidator
 
         RequireScalarValue(evidenceInputs, "name", "document-validation-${{ github.sha }}");
         RequireScalarValue(evidenceInputs, "path", "runner-results\n"
-            + "Legacy.Maliev.DocumentService.Api/bin/Release/net10.0/Legacy.Maliev.DocumentService.Api.dll\n"
-            + "Legacy.Maliev.DocumentService.Api/bin/Release/net10.0/Legacy.Maliev.DocumentService.Api.pdb\n"
-            + "Legacy.Maliev.DocumentService.Application/bin/Release/net10.0/Legacy.Maliev.DocumentService.Application.dll\n"
-            + "Legacy.Maliev.DocumentService.Application/bin/Release/net10.0/Legacy.Maliev.DocumentService.Application.pdb\n"
-            + "Legacy.Maliev.DocumentService.Tests/bin/Release/net10.0/Legacy.Maliev.DocumentService.Application.dll\n"
-            + "Legacy.Maliev.DocumentService.Tests/bin/Release/net10.0/Legacy.Maliev.DocumentService.Api.dll");
+            + "Legacy.Maliev.DocumentService.Api/bin/Release/net11.0/Legacy.Maliev.DocumentService.Api.dll\n"
+            + "Legacy.Maliev.DocumentService.Api/bin/Release/net11.0/Legacy.Maliev.DocumentService.Api.pdb\n"
+            + "Legacy.Maliev.DocumentService.Application/bin/Release/net11.0/Legacy.Maliev.DocumentService.Application.dll\n"
+            + "Legacy.Maliev.DocumentService.Application/bin/Release/net11.0/Legacy.Maliev.DocumentService.Application.pdb\n"
+            + "Legacy.Maliev.DocumentService.Tests/bin/Release/net11.0/Legacy.Maliev.DocumentService.Application.dll\n"
+            + "Legacy.Maliev.DocumentService.Tests/bin/Release/net11.0/Legacy.Maliev.DocumentService.Api.dll");
         RequireScalarValue(evidenceInputs, "if-no-files-found", "warn");
         RequireScalarValue(evidenceInputs, "retention-days", "7");
 
@@ -458,6 +473,7 @@ internal static partial class WorkflowContractValidator
             new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 ["solution"] = "Legacy.Maliev.DocumentService.slnx",
+                ["dotnet-version"] = "11.0.100",
                 ["use-local-maliev-dependencies"] = "true",
             });
     }
