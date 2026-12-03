@@ -1,5 +1,15 @@
 [
   {
+    "className": "Legacy.Maliev.DocumentService.Tests.Workflows.WorkflowContractTests",
+    "method": "BuildAndTest_RejectsUnexpectedSdkVersion",
+    "executions": 3
+  },
+  {
+    "className": "Legacy.Maliev.DocumentService.Tests.Workflows.WorkflowContractTests",
+    "method": "BuildAndTest_RejectsRemovedEffectiveSdkAssertion",
+    "executions": 1
+  },
+  {
     "className": "Legacy.Maliev.DocumentService.Tests.AnnotatedInvoiceLayoutTests",
     "method": "BillingAddress_UsesCompactLabelsAndLineGrouping",
     "executions": 1

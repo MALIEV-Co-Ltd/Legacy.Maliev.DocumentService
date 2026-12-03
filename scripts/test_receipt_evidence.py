@@ -46,7 +46,10 @@ class ReceiptEvidenceReaderTests(unittest.TestCase):
         inventory = json.loads((Path(__file__).resolve().parent.parent / "docs/document-full-test-inventory.json").read_text())
         self.full_names = [(row["className"], row["method"], str(index))
                            for row in inventory for index in range(row["executions"])]
-        self.retained_full_names = [name for name in self.full_names if name[0] != "Legacy.Maliev.DocumentService.Tests.LegacyPdfHealthHttpTests"]
+        additions = self.sdk_contract_names()
+        self.retained_full_names = [name for name in self.full_names
+                                    if name[0] != "Legacy.Maliev.DocumentService.Tests.LegacyPdfHealthHttpTests"
+                                    and name not in additions]
         self.trx("full", "full-suite.trx", self.full_names)
         self.coverage(application_lines=0)
 
@@ -179,7 +182,7 @@ class ReceiptEvidenceReaderTests(unittest.TestCase):
                     self.trx("full", "full-suite.trx", names)
                     code, result = self.read()
                     self.assertEqual(1, code)
-                    self.assertIn("Full suite differs from the exact 406 merged HTTP, raster, receipt and evidence cases",
+                    self.assertIn("Full suite differs from the exact 410 merged HTTP, raster, receipt and evidence cases",
                                   result["errors"])
 
     def test_each_startup_case_must_pass_with_reconciled_failure_counters(self):
@@ -219,7 +222,7 @@ class ReceiptEvidenceReaderTests(unittest.TestCase):
                 self.trx("full", "full-suite.trx", names)
                 code, result = self.read()
                 self.assertEqual(1, code)
-                self.assertIn("Full suite differs from the exact 406 merged HTTP, raster, receipt and evidence cases",
+                self.assertIn("Full suite differs from the exact 410 merged HTTP, raster, receipt and evidence cases",
                               result["errors"])
 
     def test_private_request_observation_cases_are_additive_and_required_exactly_once(self):
@@ -255,7 +258,7 @@ class ReceiptEvidenceReaderTests(unittest.TestCase):
                     self.trx("full", "full-suite.trx", names)
                     code, result = self.read()
                     self.assertEqual(1, code)
-                    self.assertIn("Full suite differs from the exact 406 merged HTTP, raster, receipt and evidence cases",
+                    self.assertIn("Full suite differs from the exact 410 merged HTTP, raster, receipt and evidence cases",
                                   result["errors"])
 
     def test_each_private_request_observation_case_must_pass(self):
@@ -315,7 +318,7 @@ class ReceiptEvidenceReaderTests(unittest.TestCase):
         self.trx("full", "full-suite.trx", self.names)
         code, result = self.read()
         self.assertEqual(1, code)
-        self.assertIn("Full suite differs from the exact 406 merged HTTP, raster, receipt and evidence cases", result["errors"])
+        self.assertIn("Full suite differs from the exact 410 merged HTTP, raster, receipt and evidence cases", result["errors"])
         self.trx("full", "full-suite.trx", self.full_names)
         for name in ("executed", "failed", "notExecuted", "warning"):
             with self.subTest(counter=name):
@@ -456,15 +459,36 @@ class ReceiptEvidenceReaderTests(unittest.TestCase):
         )
         return [("Legacy.Maliev.DocumentService.Tests.LegacyPdfHealthHttpTests", method, "0") for method in methods]
 
+    @staticmethod
+    def sdk_contract_names():
+        cls = "Legacy.Maliev.DocumentService.Tests.Workflows.WorkflowContractTests"
+        return [(cls, "BuildAndTest_RejectsUnexpectedSdkVersion", str(index)) for index in range(3)] + [
+            (cls, "BuildAndTest_RejectsRemovedEffectiveSdkAssertion", "0")]
+
+    def test_exact_sdk_contract_executions_cannot_replace_one_another(self):
+        for identity in self.sdk_contract_names():
+            with self.subTest(identity=identity):
+                names = list(self.full_names)
+                names.remove(identity)
+                substitute = next(item for item in self.sdk_contract_names() if item[1] != identity[1])
+                names.append((substitute[0], substitute[1], "99"))
+                self.trx("full", "full-suite.trx", names)
+                code, result = self.read()
+                self.assertEqual(1, code)
+                self.assertIn("Full suite differs from the exact 410 merged HTTP, raster, receipt and evidence cases",
+                              result["errors"])
+
     def test_legacy_health_inventory_retains_all401_with_exact_five_new_cases(self):
         rows = json.loads((Path(__file__).resolve().parent.parent / "docs/document-full-test-inventory.json").read_text())
         baseline = [row for row in rows if row["className"] != "Legacy.Maliev.DocumentService.Tests.LegacyPdfHealthHttpTests"]
+        sdk_methods = {(class_name, method) for class_name, method, _ in self.sdk_contract_names()}
+        baseline = [row for row in baseline if (row["className"], row["method"]) not in sdk_methods]
         canonical = json.dumps(baseline, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
         self.assertEqual("bd110dac0199e2a7292ad58ff5e5399e7a8931b1b931e91800be547707dbb02a", hashlib.sha256(canonical).hexdigest())
         self.assertEqual(401, sum(row["executions"] for row in baseline))
         self.assertEqual(401, len(self.retained_full_names))
-        self.assertEqual(406, len(self.full_names))
-        self.assertEqual(sorted(self.health_names()), sorted(name for name in self.full_names if name not in self.retained_full_names))
+        self.assertEqual(410, len(self.full_names))
+        self.assertEqual(sorted(self.health_names() + self.sdk_contract_names()), sorted(name for name in self.full_names if name not in self.retained_full_names))
         code, result = self.read()
         self.assertEqual(0, code)
         self.assertEqual([], result["errors"])
@@ -490,7 +514,7 @@ class ReceiptEvidenceReaderTests(unittest.TestCase):
                     self.trx("full", "full-suite.trx", names)
                     code, result = self.read()
                     self.assertEqual(1, code)
-                    self.assertIn("Full suite differs from the exact 406 merged HTTP, raster, receipt and evidence cases", result["errors"])
+                    self.assertIn("Full suite differs from the exact 410 merged HTTP, raster, receipt and evidence cases", result["errors"])
 
     def test_each_legacy_health_case_must_pass_with_reconciled_failure_counters(self):
         for identity in self.health_names():
