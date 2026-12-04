@@ -54,6 +54,21 @@ class AdmissionTests(unittest.TestCase):
                     deadline.fetch(url)
             api.assert_not_called()
 
+    def test_opaque_token_supports_current_github_format_and_rejects_newlines(self):
+        env = 'DOCUMENT_RUN_METADATA_TOKEN'
+        token = 'ghs_12345_eyJhbGciOiJIUzI1NiJ9.cGF5bG9hZA.c2lnbmF0dXJl'
+        with patch.dict(os.environ, {env: token}), \
+             patch.object(deadline.dt, 'datetime', FrozenDateTime), \
+             patch.object(deadline, 'open_metadata', return_value=Response()) as api:
+            self.assertEqual(({}, NOW), deadline.fetch(self.url))
+            self.assertEqual('Bearer ' + token, api.call_args.args[0].get_header('Authorization'))
+            api.reset_mock()
+            for invalid in (token + '\r\nUnexpected: value', token + '\n', token + ' '):
+                with self.subTest(), patch.dict(os.environ, {env: invalid}):
+                    with self.assertRaisesRegex(ValueError, 'missing or invalid metadata token'):
+                        deadline.fetch(self.url)
+            api.assert_not_called()
+
     def test_redirect_is_not_followed(self):
         self.assertIsNone(deadline.NoRedirect().redirect_request(None, None, 302, '', {}, 'https://example.invalid/'))
 

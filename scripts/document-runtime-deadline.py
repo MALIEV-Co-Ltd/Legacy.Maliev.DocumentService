@@ -29,7 +29,7 @@ def fetch(url):
     if not METADATA_URL.fullmatch(url):
         raise AdmissionError('unexpected metadata URL')
     token = os.environ.get('DOCUMENT_RUN_METADATA_TOKEN')
-    if not token or not re.fullmatch(r'[A-Za-z0-9_-]+', token):
+    if not token or not re.fullmatch(r'[A-Za-z0-9._~+/-]+=*', token):
         raise AdmissionError('missing or invalid metadata token')
     request = urllib.request.Request(url, headers={'Cache-Control': 'no-cache',
         'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28',
