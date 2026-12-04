@@ -1,4 +1,4 @@
-"""Fail-closed unauthenticated run-clock admission for Document image jobs."""
+"""Fail-closed run-clock admission for Document runtime validation."""
 import datetime as dt
 import email.utils
 import json
@@ -10,13 +10,28 @@ from urllib.error import HTTPError
 
 ROOT = 'https://api.github.com/repos/MALIEV-Co-Ltd/Legacy.Maliev.DocumentService/actions/runs/'
 LIMIT = 262144
+METADATA_URL = re.compile(re.escape(ROOT) + r'[1-9][0-9]*/attempts/[1-9][0-9]*(?:/jobs\?per_page=100)?')
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+open_metadata = urllib.request.build_opener(NoRedirect()).open
 
 
 def fetch(url):
+    if not METADATA_URL.fullmatch(url):
+        raise ValueError('unexpected metadata URL')
+    token = os.environ.get('DOCUMENT_RUN_METADATA_TOKEN')
+    if not token or not re.fullmatch(r'[A-Za-z0-9_-]+', token):
+        raise ValueError('missing or invalid metadata token')
     request = urllib.request.Request(url, headers={'Cache-Control': 'no-cache',
         'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28',
         'User-Agent': 'document-runtime-admission'})
-    with urllib.request.urlopen(request, timeout=10) as response:
+    request.add_unredirected_header('Authorization', f'Bearer {token}')
+    with open_metadata(request, timeout=10) as response:
         if response.status != 200:
             raise ValueError('metadata status')
         date = email.utils.parsedate_to_datetime(response.headers['Date']).astimezone(dt.timezone.utc)

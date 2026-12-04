@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import unittest
 from unittest.mock import patch
+import os
 from urllib.error import HTTPError
 
 spec = importlib.util.spec_from_file_location('deadline', Path(__file__).with_name('document-runtime-deadline.py'))
@@ -28,6 +29,34 @@ class Response:
     def read(self, size): return self.body[:size]
 
 class AdmissionTests(unittest.TestCase):
+    url = deadline.ROOT + '123/attempts/2'
+
+    def test_scoped_authentication_for_both_metadata_endpoints(self):
+        with patch.dict(os.environ, {'DOCUMENT_RUN_METADATA_TOKEN': 'offline-test-token'}), \
+             patch.object(deadline.dt, 'datetime', FrozenDateTime), \
+             patch.object(deadline, 'open_metadata', return_value=Response()) as api:
+            for url in (self.url, self.url + '/jobs?per_page=100'):
+                self.assertEqual(({}, NOW), deadline.fetch(url))
+                req = api.call_args.args[0]
+                self.assertEqual('Bearer offline-test-token', req.get_header('Authorization'))
+                self.assertNotIn('Authorization', req.headers)
+                self.assertEqual(url, req.full_url)
+                self.assertEqual('GET', req.get_method())
+
+    def test_missing_token_or_unexpected_url_never_opens_connection(self):
+        env = 'DOCUMENT_RUN_METADATA_TOKEN'
+        with patch.dict(os.environ, {env: ''}), patch.object(deadline, 'open_metadata') as api:
+            with self.assertRaisesRegex(ValueError, 'missing or invalid metadata token'):
+                deadline.fetch(self.url)
+            os.environ[env] = 'offline-test-token'
+            for url in ('https://example.invalid/', self.url + '/logs', self.url + '?unexpected=1'):
+                with self.subTest(url=url), self.assertRaisesRegex(ValueError, 'unexpected metadata URL'):
+                    deadline.fetch(url)
+            api.assert_not_called()
+
+    def test_redirect_is_not_followed(self):
+        self.assertIsNone(deadline.NoRedirect().redirect_request(None, None, 302, '', {}, 'https://example.invalid/'))
+
     def test_http_diagnostic_reports_only_static_endpoint_and_bounded_status(self):
         from contextlib import redirect_stderr
         for status in (403, 429, 700):
@@ -42,8 +71,8 @@ class AdmissionTests(unittest.TestCase):
             deadline.fetch_labeled('https://example.invalid/private', 'unexpected')
 
     def fetch(self, value):
-        with patch.object(deadline.dt, 'datetime', FrozenDateTime), patch.object(deadline.urllib.request, 'urlopen', side_effect=value if isinstance(value, Exception) else None, return_value=None if isinstance(value, Exception) else value):
-            return deadline.fetch('https://example.invalid')
+        with patch.dict(os.environ, {'DOCUMENT_RUN_METADATA_TOKEN': 'offline-test-token'}), patch.object(deadline.dt, 'datetime', FrozenDateTime), patch.object(deadline, 'open_metadata', side_effect=value if isinstance(value, Exception) else None, return_value=None if isinstance(value, Exception) else value):
+            return deadline.fetch(self.url)
 
     def test_429_and_timeout_fail_closed(self):
         for error in (HTTPError('https://example.invalid',429,'rate limited',None,None), TimeoutError()):
