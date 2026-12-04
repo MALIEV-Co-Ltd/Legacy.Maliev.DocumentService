@@ -56,7 +56,7 @@ class AdmissionTests(unittest.TestCase):
 
     def test_opaque_token_supports_current_github_format_and_rejects_newlines(self):
         env = 'DOCUMENT_RUN_METADATA_TOKEN'
-        token = 'ghs_12345_eyJhbGciOiJIUzI1NiJ9.cGF5bG9hZA.c2lnbmF0dXJl'
+        token = ('read-only-test.' * 45) + 'final-segment'
         with patch.dict(os.environ, {env: token}), \
              patch.object(deadline.dt, 'datetime', FrozenDateTime), \
              patch.object(deadline, 'open_metadata', return_value=Response()) as api:
