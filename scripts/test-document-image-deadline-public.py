@@ -1,4 +1,4 @@
-"""Offline controls for Contact image deadline admission; no network or processes."""
+"""Offline controls for Document image deadline admission; no network or processes."""
 import datetime as dt
 import email.utils
 import importlib.util
@@ -12,6 +12,7 @@ from urllib.error import HTTPError
 spec = importlib.util.spec_from_file_location('deadline', Path(__file__).with_name('document-image-deadline-public.py'))
 deadline = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(deadline)
+RUN_URL = deadline.ROOT + '123/attempts/2'
 NOW = dt.datetime(2026, 1, 1, tzinfo=dt.timezone.utc)
 
 class FrozenDateTime(dt.datetime):
@@ -33,13 +34,65 @@ class AdmissionTests(unittest.TestCase):
         def capture(request, timeout):
             observed.append((request.full_url, timeout, dict(request.header_items())))
             return Response()
-        with patch.object(deadline.dt, 'datetime', FrozenDateTime), patch.object(deadline.urllib.request, 'urlopen', side_effect=capture):
-            deadline.fetch('https://example.invalid/run')
-            deadline.fetch('https://example.invalid/jobs?per_page=100')
-        self.assertRegex(observed[0][0], r'^https://example[.]invalid/run\?document_admission_nonce=[0-9a-f]{32}$')
-        self.assertRegex(observed[1][0], r'^https://example[.]invalid/jobs\?per_page=100&document_admission_nonce=[0-9a-f]{32}$')
+        with patch.object(deadline.dt, 'datetime', FrozenDateTime), patch.object(deadline, 'open_metadata', side_effect=capture):
+            deadline.fetch(RUN_URL)
+            deadline.fetch(RUN_URL + '/jobs?per_page=100')
+        self.assertRegex(observed[0][0], deadline.re.escape(RUN_URL) + r'\?document_admission_nonce=[0-9a-f]{32}$')
+        self.assertRegex(observed[1][0], deadline.re.escape(RUN_URL) + r'/jobs\?per_page=100&document_admission_nonce=[0-9a-f]{32}$')
         self.assertNotEqual(observed[0][0].split('=')[-1], observed[1][0].split('=')[-1])
         self.assertTrue(all(timeout == 10 and 'Authorization' not in headers for _, timeout, headers in observed))
+
+    def test_token_scoped_to_main_push_and_does_not_redirect(self):
+        token = 'ghs_example'
+        self.assertEqual(token, deadline.metadata_token('push', 'refs/heads/main', token))
+        self.assertIsNone(deadline.metadata_token('pull_request', 'refs/pull/84/merge', ''))
+        for event, ref, value in [('push', 'refs/heads/main', ''), ('push', 'refs/heads/main', 'bad\n'),
+                                  ('push', 'refs/heads/develop', token), ('pull_request', 'refs/pull/84/merge', token)]:
+            with self.subTest(event=event, ref=ref), self.assertRaises(ValueError):
+                deadline.metadata_token(event, ref, value)
+
+        def capture(request, timeout):
+            self.assertEqual(timeout, 10)
+            self.assertEqual(request.unredirected_hdrs.get('Authorization'), f'Bearer {token}')
+            self.assertNotIn('Authorization', request.headers)
+            self.assertIsNone(deadline.NoRedirect().redirect_request(
+                request, None, 302, 'Found', None, 'https://example.invalid'))
+            return Response()
+
+        with patch.object(deadline.dt, 'datetime', FrozenDateTime), patch.object(deadline, 'open_metadata', side_effect=capture) as opener:
+            deadline.fetch(RUN_URL, token)
+            with self.assertRaises(ValueError):
+                deadline.fetch('https://example.invalid/123/attempts/2', token)
+            opener.assert_called_once()
+
+    def test_http_diagnostic_excludes_remote_text_and_credentials(self):
+        from contextlib import redirect_stderr
+        output = io.StringIO()
+        error = HTTPError(RUN_URL, 403, 'private remote details', None, io.BytesIO())
+        with redirect_stderr(output), patch.object(deadline, 'open_metadata', side_effect=error), self.assertRaises(HTTPError):
+            deadline.fetch_labeled(RUN_URL, 'run', 'ghs_example')
+        self.assertEqual(output.getvalue(), 'Document image metadata endpoint=run HTTP status=403\n')
+
+    def test_main_uses_token_for_both_metadata_endpoints_only_on_main_push(self):
+        from contextlib import redirect_stdout
+        run, jobs = self.fixtures(100)
+        for event, ref, token in [('push', 'refs/heads/main', 'ghs_example'),
+                                  ('pull_request', 'refs/pull/84/merge', None)]:
+            with self.subTest(event=event):
+                env = {'GITHUB_RUN_ID':'123', 'GITHUB_RUN_ATTEMPT':'2',
+                       'GITHUB_REPOSITORY':'MALIEV-Co-Ltd/Legacy.Maliev.DocumentService',
+                       'GITHUB_EVENT_NAME':event, 'GITHUB_REF':ref, 'GITHUB_JOB':'image-build',
+                       'RUNNER_NAME':'runner-1'}
+                if token:
+                    env['DOCUMENT_RUN_METADATA_TOKEN'] = token
+                with (patch.dict(deadline.os.environ, env, clear=True),
+                      patch.object(deadline.sys, 'argv', ['program', 'build']),
+                      patch.object(deadline, 'fetch', side_effect=[(run, NOW), (jobs, NOW)]) as fetch,
+                      redirect_stdout(io.StringIO()) as output):
+                    deadline.main()
+                self.assertEqual([((RUN_URL, token), {}), ((RUN_URL + '/jobs?per_page=100', token), {})],
+                                 [(call.args, call.kwargs) for call in fetch.call_args_list])
+                self.assertEqual(output.getvalue(), 'Admitted build: conservative remaining=2900s\n')
 
     def test_stale_date_reports_only_bounded_offset_and_refuses(self):
         from contextlib import redirect_stderr
@@ -55,11 +108,11 @@ class AdmissionTests(unittest.TestCase):
         self.assertEqual('TimeoutError', deadline.safe_failure(TimeoutError('private runtime details')))
 
     def fetch(self, value):
-        with patch.object(deadline.dt, 'datetime', FrozenDateTime), patch.object(deadline.urllib.request, 'urlopen', side_effect=value if isinstance(value, Exception) else None, return_value=None if isinstance(value, Exception) else value):
-            return deadline.fetch('https://example.invalid')
+        with patch.object(deadline.dt, 'datetime', FrozenDateTime), patch.object(deadline, 'open_metadata', side_effect=value if isinstance(value, Exception) else None, return_value=None if isinstance(value, Exception) else value):
+            return deadline.fetch(RUN_URL)
 
     def test_429_and_timeout_fail_closed(self):
-        for error in (HTTPError('https://example.invalid',429,'rate limited',None,None), TimeoutError()):
+        for error in (HTTPError('https://example.invalid',429,'rate limited',None,io.BytesIO()), TimeoutError()):
             with self.subTest(error=type(error).__name__), self.assertRaises(type(error)):
                 self.fetch(error)
 
