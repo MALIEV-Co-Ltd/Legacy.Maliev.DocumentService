@@ -43,6 +43,7 @@ jobs:
         uses: MALIEV-Co-Ltd/Legacy.Maliev.Workflows/actions/dotnet-validate@e3a6093324a24968876782153286f52db8b29fd8
         with:
           solution: Legacy.Maliev.DocumentService.slnx
+          dotnet-version: 11.0.100
           use-local-maliev-dependencies: 'true'
       - name: Obtain exact candidate contract proof
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
@@ -50,7 +51,7 @@ jobs:
           name: receipt-amount-evidence-${{ env.DOCUMENT_SOURCE_SHA }}
           path: contract-proof
       - name: Gate owned production coverage
-        run: python3 scripts/verify-runner-coverage.py runner-results contract-proof/receipt-evidence
+        run: test "$(dotnet --version)" = 11.0.100 && python3 scripts/verify-runner-coverage.py runner-results contract-proof/receipt-evidence
       - name: Clean owned private Document diagnostics
         if: always() && github.event_name == 'pull_request' && github.repository == 'MALIEV-Co-Ltd/Legacy.Maliev.DocumentService'
         shell: pwsh
@@ -64,11 +65,11 @@ jobs:
           name: document-validation-${{ github.sha }}
           path: |-
             runner-results
-            Legacy.Maliev.DocumentService.Api/bin/Release/net10.0/Legacy.Maliev.DocumentService.Api.dll
-            Legacy.Maliev.DocumentService.Api/bin/Release/net10.0/Legacy.Maliev.DocumentService.Api.pdb
-            Legacy.Maliev.DocumentService.Application/bin/Release/net10.0/Legacy.Maliev.DocumentService.Application.dll
-            Legacy.Maliev.DocumentService.Application/bin/Release/net10.0/Legacy.Maliev.DocumentService.Application.pdb
-            Legacy.Maliev.DocumentService.Tests/bin/Release/net10.0/Legacy.Maliev.DocumentService.Application.dll
-            Legacy.Maliev.DocumentService.Tests/bin/Release/net10.0/Legacy.Maliev.DocumentService.Api.dll
+            Legacy.Maliev.DocumentService.Api/bin/Release/net11.0/Legacy.Maliev.DocumentService.Api.dll
+            Legacy.Maliev.DocumentService.Api/bin/Release/net11.0/Legacy.Maliev.DocumentService.Api.pdb
+            Legacy.Maliev.DocumentService.Application/bin/Release/net11.0/Legacy.Maliev.DocumentService.Application.dll
+            Legacy.Maliev.DocumentService.Application/bin/Release/net11.0/Legacy.Maliev.DocumentService.Application.pdb
+            Legacy.Maliev.DocumentService.Tests/bin/Release/net11.0/Legacy.Maliev.DocumentService.Application.dll
+            Legacy.Maliev.DocumentService.Tests/bin/Release/net11.0/Legacy.Maliev.DocumentService.Api.dll
           if-no-files-found: warn
           retention-days: 7
