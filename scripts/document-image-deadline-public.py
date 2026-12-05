@@ -1,4 +1,4 @@
-"""Fail-closed unauthenticated run-clock admission for Document image jobs."""
+"""Fail-closed run-clock admission for Document image jobs."""
 import datetime as dt
 import email.utils
 import json
@@ -7,17 +7,41 @@ import re
 import sys
 import urllib.request
 import uuid
+from urllib.error import HTTPError
 
 ROOT = 'https://api.github.com/repos/MALIEV-Co-Ltd/Legacy.Maliev.DocumentService/actions/runs/'
 LIMIT = 262144
+METADATA_URL = re.compile(re.escape(ROOT) + r'[1-9][0-9]*/attempts/[1-9][0-9]*(?:/jobs\?per_page=100)?')
 
 
-def fetch(url):
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+open_metadata = urllib.request.build_opener(NoRedirect()).open
+
+
+def metadata_token(event, ref, token):
+    if event == 'pull_request' and not token:
+        return None
+    if event == 'push' and ref == 'refs/heads/main':
+        if token and re.fullmatch(r'[A-Za-z0-9._~+/-]+=*', token):
+            return token
+        raise ValueError('missing or invalid metadata token')
+    raise ValueError('unexpected metadata event or ref')
+
+
+def fetch(url, token=None):
+    if not METADATA_URL.fullmatch(url):
+        raise ValueError('unexpected metadata URL')
     separator = '&' if '?' in url else '?'
     request = urllib.request.Request(f'{url}{separator}document_admission_nonce={uuid.uuid4().hex}', headers={'Cache-Control': 'no-cache',
         'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28',
         'User-Agent': 'document-image-admission'})
-    with urllib.request.urlopen(request, timeout=10) as response:
+    if token:
+        request.add_unredirected_header('Authorization', f'Bearer {token}')
+    with open_metadata(request, timeout=10) as response:
         if response.status != 200:
             raise ValueError('metadata status')
         date = email.utils.parsedate_to_datetime(response.headers['Date']).astimezone(dt.timezone.utc)
@@ -61,6 +85,15 @@ def evaluate(phase, run_id, attempt, job_name, runner_name, run, jobs, now):
     return int(remaining)
 
 
+def fetch_labeled(url, label, token):
+    try:
+        return fetch(url, token)
+    except HTTPError as error:
+        code = error.code if type(error.code) is int and 100 <= error.code <= 599 else 'unknown'
+        print(f'Document image metadata endpoint={label} HTTP status={code}', file=sys.stderr)
+        raise
+
+
 def main():
     if len(sys.argv) != 2:
         raise ValueError('missing phase')
@@ -70,15 +103,18 @@ def main():
     if os.environ['GITHUB_REPOSITORY'] != 'MALIEV-Co-Ltd/Legacy.Maliev.DocumentService':
         raise ValueError('unexpected repository')
     prefix = f'{ROOT}{run_id}/attempts/{attempt}'
-    run, _ = fetch(prefix)
-    jobs, now = fetch(prefix + '/jobs?per_page=100')
+    token = metadata_token(os.environ['GITHUB_EVENT_NAME'], os.environ['GITHUB_REF'],
+                           os.environ.get('DOCUMENT_RUN_METADATA_TOKEN'))
+    run, _ = fetch_labeled(prefix, 'run', token)
+    jobs, now = fetch_labeled(prefix + '/jobs?per_page=100', 'jobs', token)
     remaining = evaluate(sys.argv[1], run_id, attempt, os.environ['GITHUB_JOB'],
                          os.environ['RUNNER_NAME'], run, jobs, now)
     print(f'Admitted {sys.argv[1]}: conservative remaining={remaining}s')
 
 
 def safe_failure(error):
-    allowed = {'metadata status', 'stale or skewed server clock', 'oversized metadata',
+    allowed = {'missing or invalid metadata token', 'unexpected metadata event or ref',
+               'unexpected metadata URL', 'metadata status', 'stale or skewed server clock', 'oversized metadata',
                'unknown phase', 'invalid run identity', 'unexpected job identity',
                'run attempt mismatch', 'incomplete job inventory',
                'current job not uniquely identified', 'uncertain run/job timing',

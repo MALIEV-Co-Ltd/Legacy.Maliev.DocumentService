@@ -27,6 +27,9 @@ jobs:
   image-build:
     runs-on: ubuntu-24.04
     timeout-minutes: 50
+    permissions:
+      contents: read
+      actions: read
     env:
       EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
@@ -66,6 +69,8 @@ jobs:
           python3 -B scripts/test-document-image-deadline-public.py
           python3 -B scripts/test-document-runtime-deadline.py
       - name: Admit build time with cleanup reserve
+        env:
+          DOCUMENT_RUN_METADATA_TOKEN: ${{ github.event_name == 'push' && github.token || '' }}
         run: python3 scripts/document-image-deadline-public.py build
       - name: Build exact Dockerfile without publishing
         id: build
@@ -109,6 +114,8 @@ jobs:
           fi
           printf 'Built head=%s image=%s tag=%s\n' "$EXPECTED_HEAD" "$iid" "$tag"
       - name: Admit startup time with cleanup reserve
+        env:
+          DOCUMENT_RUN_METADATA_TOKEN: ${{ github.event_name == 'push' && github.token || '' }}
         run: python3 scripts/document-image-deadline-public.py startup
       - name: Verify isolated application liveness
         timeout-minutes: 3
