@@ -1,0 +1,6 @@
+<Project>
+  <!-- Service only the test YAML reader used by the pinned packing-label comparison. -->
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'Legacy.Maliev.DocumentService.Tests' and '$(TargetFramework)' == 'net10.0'">
+    <PackageReference Update="YamlDotNet" Version="18.1.2" />
+  </ItemGroup>
+</Project>
