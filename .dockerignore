@@ -11,3 +11,6 @@ TestResults
 *.key
 *.pem
 .env
+
+# The image uses the SDK selected by its 11.0 build stage.
+/global.json

@@ -25,7 +25,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: MALIEV-Co-Ltd/Legacy.Maliev.ServiceDefaults
-          ref: b3e2881d079c675bcaa7bb23511bcaaffc789cce
+          ref: f025e7afba55d0643f501d6e4431da6d11b570e7
           path: .dependencies/Legacy.Maliev.ServiceDefaults
           persist-credentials: false
       - name: Check out pinned CompatibilityContracts
@@ -133,10 +133,24 @@ jobs:
           mkdir -p "$evidence"
           cp "$candidate_root/Legacy.Maliev.DocumentService.Tests/DocumentOrderLabelLiteralHttpTests.cs" "$candidate_root/.label-causal-baseline/Legacy.Maliev.DocumentService.Tests/DocumentOrderLabelLiteralHttpTests.cs"
           cd "$candidate_root/.label-causal-baseline"
-          dotnet restore Legacy.Maliev.DocumentService.slnx -p:UseLocalMalievDependencies=true -p:GITHUB_ACTIONS=false 2>&1 | tee "$evidence/restore.log"
-          dotnet build Legacy.Maliev.DocumentService.slnx --configuration Release --no-restore -p:UseLocalMalievDependencies=true -p:GITHUB_ACTIONS=false -warnaserror 2>&1 | tee "$evidence/build.log"
+          # Keep the accepted .NET 10 sources and service the YAML reader in the test project only.
+          test_project=Legacy.Maliev.DocumentService.Tests/Legacy.Maliev.DocumentService.Tests.csproj
+          test_targets="$candidate_root/scripts/packing-label-baseline.targets"
+          printf '%s  %s\n' \
+            c4ecc81fc035a57603ae2d017d901b17f8ceb81229a853edb7ffca186985510d "$test_project" \
+            e84b52a46ab93dab2b06919ce7046c3e8466159bcf07456d333b44e27ed6fb80 "$test_targets" | sha256sum --check -
+          test_input="-p:CustomAfterMicrosoftCommonTargets=$test_targets"
+          dotnet restore Legacy.Maliev.DocumentService.slnx -p:UseLocalMalievDependencies=true -p:GITHUB_ACTIONS=false "$test_input" 2>&1 | tee "$evidence/restore.log"
+          assets=Legacy.Maliev.DocumentService.Tests/obj/project.assets.json
+          jq -e '
+            .project.frameworks["net10.0"].dependencies.YamlDotNet.version == "[18.1.2, )" and
+            ([.libraries | keys[] | select(startswith("YamlDotNet/"))] == ["YamlDotNet/18.1.2"]) and
+            .libraries["YamlDotNet/18.1.2"].sha512 == "tICOyA2dfHxfaz1zYUQuos988sMUk/EMjmZ+BR97Y0I6vdjwSdAsIiZM5ev8abxYc+8Sbej1mYCYT2J3sjJ98w=="
+          ' "$assets"
+          sha256sum "$test_project" "$test_targets" "$assets" > "$evidence/test-inputs.sha256"
+          dotnet build Legacy.Maliev.DocumentService.slnx --configuration Release --no-restore -p:UseLocalMalievDependencies=true -p:GITHUB_ACTIONS=false "$test_input" -warnaserror 2>&1 | tee "$evidence/build.log"
           set +e
-          dotnet test Legacy.Maliev.DocumentService.Tests/Legacy.Maliev.DocumentService.Tests.csproj --configuration Release --no-build --no-restore -p:UseLocalMalievDependencies=true -p:GITHUB_ACTIONS=false --filter FullyQualifiedName~DocumentOrderLabelLiteralHttpTests --logger 'trx;LogFileName=baseline.trx' --results-directory "$evidence" > "$evidence/test.log" 2>&1
+          dotnet test Legacy.Maliev.DocumentService.Tests/Legacy.Maliev.DocumentService.Tests.csproj --configuration Release --no-build --no-restore -p:UseLocalMalievDependencies=true -p:GITHUB_ACTIONS=false "$test_input" --filter FullyQualifiedName~DocumentOrderLabelLiteralHttpTests --logger 'trx;LogFileName=baseline.trx' --results-directory "$evidence" > "$evidence/test.log" 2>&1
           test_exit=$?
           set -e
           cat "$evidence/test.log"

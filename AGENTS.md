@@ -17,7 +17,7 @@
 - Keep time-dependent output behind `TimeProvider`. Long-document tests must preserve the frozen
   fixture counts: 24 invoice items, 12 quotation items, 44 receipt items across original/copy, and
   22 purchase-order items.
-- Use .NET 10, Scalar/OpenAPI, shared legacy service defaults, built-in logging, pinned CI actions,
+- Use .NET 11 (SDK 11.0.100 from `global.json`), Scalar/OpenAPI, shared legacy service defaults, built-in logging, pinned CI actions,
   and grouped Dependabot updates. The API/storage boundary must remain deployment-independent.
 - Existing GKE and `maliev-legacy` only. Do not create infrastructure, deploy to production, write
   cloud storage, mutate secrets/IAM/databases, or access current-generation `Maliev.*` repositories.

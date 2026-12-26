@@ -163,7 +163,7 @@ $identity = Get-GitIdentity $repository
 if ($env:GITHUB_RUN_ID -notmatch '^\d+$' -or $env:GITHUB_RUN_ATTEMPT -notmatch '^\d+$') { throw 'Missing hosted run identity.' }
 $receipt = [ordered]@{ schemaVersion = 1; phase = $Phase; timestampUtc = [DateTime]::UtcNow.ToString('O'); candidate = $null; checkout = $identity; run = $env:GITHUB_RUN_ID; attempt = $env:GITHUB_RUN_ATTEMPT; testTarget = [IO.Path]::GetRelativePath($repository, $testDirectory); collectorRequest = $CollectorRequest; snapshots = $snapshots; application = $application; dependencyPins = @(); collectorFiles = @(); collectorLoadEvidence = @(); effectiveSettingsVerified = $false; transformationVerified = $false; evidenceComplete = $false; policyActive = $false; runtimeAccepted = $false; rawNumericalPassed = $false }
 $expectedDependencies = @{
-    'Legacy.Maliev.ServiceDefaults' = 'b3e2881d079c675bcaa7bb23511bcaaffc789cce'
+    'Legacy.Maliev.ServiceDefaults' = 'f025e7afba55d0643f501d6e4431da6d11b570e7'
     'Legacy.Maliev.CompatibilityContracts' = '78e48ffc4ee000df0510cba5e7c7a3c4c4d539d7'
 }
 foreach ($dependency in $expectedDependencies.Keys) {

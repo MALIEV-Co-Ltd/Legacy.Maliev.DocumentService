@@ -1,6 +1,6 @@
 # Legacy.Maliev.DocumentService
 
-Public, sanitized .NET 10 extraction of the private legacy PDF service. It preserves the five
+Public, sanitized .NET 11 extraction of the private legacy PDF service. It preserves the five
 authenticated legacy routes under `/Pdfs` while replacing iText 7 with QuestPDF 2026 and embedded
 Noto Sans and Noto Sans Thai fonts for correct Thai tone-mark shaping.
 
@@ -8,6 +8,14 @@ The service is stateless. It does not own a database, Redis namespace, Google Cl
 or CloudNativePG cluster. Callers continue to own storage and pass the legacy DTOs; responses remain
 `application/pdf` bytes. This boundary avoids duplicate file metadata and cross-service database
 access.
+
+## SDK selection
+
+The service targets `net11.0`. Run validation from this repository with SDK `11.0.100`.
+The root `global.json` selects the exact SDK checked by CI even when another patch is installed.
+Confirm `dotnet --version` before restoring. The receipt workflow also installs .NET 10 to run
+the historical packing-label comparison. Its test-only YAML input leaves the renderer unchanged.
+The container build uses its own .NET 11 SDK image and excludes the host selection file.
 
 ## API contract
 
