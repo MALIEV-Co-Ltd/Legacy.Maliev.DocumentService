@@ -100,6 +100,11 @@
     "executions": 5
   },
   {
+    "className": "Legacy.Maliev.DocumentService.Tests.DocumentCompiledRenderingXmlContractTests",
+    "method": "CompiledRenderingXml_ContainsAmountWordsAndReceiptFooterDocumentation",
+    "executions": 1
+  },
+  {
     "className": "Legacy.Maliev.DocumentService.Tests.DocumentCurrentConsumerHttpAcceptanceTests",
     "method": "IntranetCamelCaseOrderLabel_BindsAllThreeQuantityFieldsIntoRealPdf",
     "executions": 1
