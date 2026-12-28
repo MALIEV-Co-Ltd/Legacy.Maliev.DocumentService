@@ -38,18 +38,27 @@ public sealed class LegacyBaselineTests
         var projects = Directory.Exists(repository)
             ? Directory.GetFiles(repository, "*.csproj", SearchOption.AllDirectories)
             : [];
+        // The stock MVC parser runs in a separate test process. Keep the production inventory exact.
+        var parser = Path.Combine(repository, "tools", "DocumentOrderLabelOracle", "DocumentOrderLabelOracle.csproj");
+        Assert.Contains(parser, projects);
+        Assert.False(File.Exists(Path.Combine(AppContext.BaseDirectory, "DocumentOrderLabelOracle.dll")));
+
         var production = projects.Where(path =>
             {
                 var relativePath = Path.GetRelativePath(repository, path);
-                return !relativePath.Contains(".Tests", StringComparison.OrdinalIgnoreCase)
+                return !string.Equals(path, parser, StringComparison.Ordinal)
+                       && !relativePath.Contains(".Tests", StringComparison.OrdinalIgnoreCase)
                        && !relativePath.Contains(".Companion", StringComparison.OrdinalIgnoreCase)
                        && !relativePath.StartsWith($".dependencies{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase)
                        && !relativePath.StartsWith($".worktrees{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase);
             })
             .ToArray();
-        Assert.Equal(4, production.Length);
+        Assert.Equal(new[] { "Api", "Application", "Domain", "Rendering" }
+            .Select(name => $"Legacy.Maliev.DocumentService.{name}.csproj"),
+            production.Select(Path.GetFileName).Order(StringComparer.Ordinal));
         var source = string.Join('\n', production.Select(File.ReadAllText));
 
+        Assert.DoesNotContain("DocumentOrderLabelOracle", source, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("QuestPDF", source, StringComparison.Ordinal);
         Assert.DoesNotContain("itext", source, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(4, production.Length);
