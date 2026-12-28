@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RuntimeFrameworkVersion>10.0.16</RuntimeFrameworkVersion>
+    <RollForward>Disable</RollForward>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.NewtonsoftJson" Version="[10.0.16]" />
+    <PackageReference Include="Newtonsoft.Json" Version="[13.0.3]" />
+  </ItemGroup>
+</Project>

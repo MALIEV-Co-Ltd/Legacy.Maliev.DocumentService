@@ -192,11 +192,15 @@ public sealed class WorkflowContractTests
 
     [Theory]
     [InlineData("          dotnet-version: 10.0.x\n")]
+    [InlineData("          dotnet-version: 11.0.100\n")]
+    [InlineData("          dotnet-version: |-\n            10.0.x\n            11.0.100\n")]
+    [InlineData("          dotnet-version: |-\n            10.0.405\n            11.0.x\n")]
+    [InlineData("          dotnet-version: |-\n            10.0.405\n            11.0.100\n            12.0.x\n")]
     [InlineData("          dotnet-version: 11.0.x\n")]
     [InlineData("")]
     public void BuildAndTest_RejectsUnexpectedSdkVersion(string replacement)
     {
-        AssertMutationRejected("          dotnet-version: 11.0.100\n", replacement);
+        AssertMutationRejected("          dotnet-version: |-\n            10.0.405\n            11.0.100\n", replacement);
     }
 
     [Fact]
@@ -473,7 +477,7 @@ internal static partial class WorkflowContractValidator
             new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 ["solution"] = "Legacy.Maliev.DocumentService.slnx",
-                ["dotnet-version"] = "11.0.100",
+                ["dotnet-version"] = "10.0.405\n11.0.100",
                 ["use-local-maliev-dependencies"] = "true",
             });
     }

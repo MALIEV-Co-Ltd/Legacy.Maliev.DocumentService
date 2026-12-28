@@ -2,7 +2,7 @@
   {
     "className": "Legacy.Maliev.DocumentService.Tests.Workflows.WorkflowContractTests",
     "method": "BuildAndTest_RejectsUnexpectedSdkVersion",
-    "executions": 3
+    "executions": 7
   },
   {
     "className": "Legacy.Maliev.DocumentService.Tests.Workflows.WorkflowContractTests",
@@ -248,6 +248,86 @@
     "className": "Legacy.Maliev.DocumentService.Tests.DocumentOpenApiResponseSecurityHttpContractTests",
     "method": "DevelopmentOpenApi_RetainsApprovedDomainXmlDocumentation",
     "executions": 1
+  },
+  {
+    "className": "Legacy.Maliev.DocumentService.Tests.DocumentOrderLabelInputContractTests",
+    "executions": 4,
+    "method": "ActualAuthenticationAndPermission_PrecedeBodyAdmission"
+  },
+  {
+    "className": "Legacy.Maliev.DocumentService.Tests.DocumentOrderLabelInputContractTests",
+    "executions": 3,
+    "method": "ActualProgram_BindsAllTenFieldsBeforeCaptureOnlyRenderer"
+  },
+  {
+    "className": "Legacy.Maliev.DocumentService.Tests.DocumentOrderLabelInputContractTests",
+    "executions": 1,
+    "method": "CancellationDuringAsyncDrain_RestoresCallerOwnedBody"
+  },
+  {
+    "className": "Legacy.Maliev.DocumentService.Tests.DocumentOrderLabelInputContractTests",
+    "executions": 1,
+    "method": "Cancellation_RestoresOwnedRequestBody"
+  },
+  {
+    "className": "Legacy.Maliev.DocumentService.Tests.DocumentOrderLabelInputContractTests",
+    "executions": 190,
+    "method": "CompleteInputFamily_MatchesIndependentOriginalShape"
+  },
+  {
+    "className": "Legacy.Maliev.DocumentService.Tests.DocumentOrderLabelInputContractTests",
+    "executions": 1,
+    "method": "EffectiveRequestLimit_CannotBeWidenedByOwnedBuffer"
+  },
+  {
+    "className": "Legacy.Maliev.DocumentService.Tests.DocumentOrderLabelInputContractTests",
+    "executions": 1,
+    "method": "FormatterSelection_RequiresExactModelAndExactAction"
+  },
+  {
+    "className": "Legacy.Maliev.DocumentService.Tests.DocumentOrderLabelInputContractTests",
+    "executions": 6,
+    "method": "InvalidBodies_ArePrivateAndNeverReachRenderer"
+  },
+  {
+    "className": "Legacy.Maliev.DocumentService.Tests.DocumentOrderLabelInputContractTests",
+    "executions": 3,
+    "method": "KnownSourceDifferences_AreNotHiddenByStockTargetReader"
+  },
+  {
+    "className": "Legacy.Maliev.DocumentService.Tests.DocumentOrderLabelInputContractTests",
+    "executions": 1,
+    "method": "MalformedSourceValues_AreAbsentFromFormatterLogsAndPublicState"
+  },
+  {
+    "className": "Legacy.Maliev.DocumentService.Tests.DocumentOrderLabelInputContractTests",
+    "executions": 1,
+    "method": "NonseekableBody_IsReadAsynchronouslyAndOwnedSpillIsRemoved"
+  },
+  {
+    "className": "Legacy.Maliev.DocumentService.Tests.DocumentOrderLabelInputContractTests",
+    "executions": 1,
+    "method": "OverDepthBody_IsRedactedAndNeverReachesRenderer"
+  },
+  {
+    "className": "Legacy.Maliev.DocumentService.Tests.DocumentOrderLabelInputContractTests",
+    "executions": 1,
+    "method": "OwnedBuffer_RestoresCallerStreamAndPosition"
+  },
+  {
+    "className": "Legacy.Maliev.DocumentService.Tests.DocumentOrderLabelInputContractTests",
+    "executions": 1,
+    "method": "Registration_IsIdempotentAndLeavesOutputAndDomainShapeIntact"
+  },
+  {
+    "className": "Legacy.Maliev.DocumentService.Tests.DocumentOrderLabelInputContractTests",
+    "executions": 4,
+    "method": "StockCharsetSelection_IsRetainedAndPrivate"
+  },
+  {
+    "className": "Legacy.Maliev.DocumentService.Tests.DocumentOrderLabelWireTests",
+    "executions": 1,
+    "method": "LegacyWireValues_RenderThroughTheOrderLabelEndpoint"
   },
   {
     "className": "Legacy.Maliev.DocumentService.Tests.DocumentOrderLabelLiteralHttpTests",

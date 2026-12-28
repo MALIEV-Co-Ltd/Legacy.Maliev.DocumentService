@@ -51,7 +51,7 @@ class ReceiptEvidenceReaderTests(unittest.TestCase):
         inventory = json.loads((Path(__file__).resolve().parent.parent / "docs/document-full-test-inventory.json").read_text())
         self.full_names = [(row["className"], row["method"], str(index))
                            for row in inventory for index in range(row["executions"])]
-        additions = self.sdk_contract_names() + [self.metrics_case, self.rendering_xml_case]
+        additions = self.sdk_contract_names() + self.order_label_contract_names() + [self.metrics_case, self.rendering_xml_case]
         self.retained_full_names = [name for name in self.full_names
                                     if name[0] != "Legacy.Maliev.DocumentService.Tests.LegacyPdfHealthHttpTests"
                                     and name not in additions]
@@ -187,7 +187,7 @@ class ReceiptEvidenceReaderTests(unittest.TestCase):
                     self.trx("full", "full-suite.trx", names)
                     code, result = self.read()
                     self.assertEqual(1, code)
-                    self.assertIn("Full suite differs from the exact 412 merged HTTP, raster, receipt and evidence cases",
+                    self.assertIn("Full suite differs from the exact 636 merged HTTP, raster, receipt and evidence cases",
                                   result["errors"])
 
     def test_each_startup_case_must_pass_with_reconciled_failure_counters(self):
@@ -201,7 +201,7 @@ class ReceiptEvidenceReaderTests(unittest.TestCase):
                 self.assertEqual(1, len(selected))
                 selected[0].set("outcome", "Failed")
                 counters = tree.find(".//{*}Counters")
-                counters.set("passed", "405")
+                counters.set("passed", str(len(self.full_names)))
                 counters.set("failed", "1")
                 tree.write(path, encoding="utf-8")
                 code, result = self.read()
@@ -227,7 +227,7 @@ class ReceiptEvidenceReaderTests(unittest.TestCase):
                 self.trx("full", "full-suite.trx", names)
                 code, result = self.read()
                 self.assertEqual(1, code)
-                self.assertIn("Full suite differs from the exact 412 merged HTTP, raster, receipt and evidence cases",
+                self.assertIn("Full suite differs from the exact 636 merged HTTP, raster, receipt and evidence cases",
                               result["errors"])
 
     def test_private_request_observation_cases_are_additive_and_required_exactly_once(self):
@@ -263,7 +263,7 @@ class ReceiptEvidenceReaderTests(unittest.TestCase):
                     self.trx("full", "full-suite.trx", names)
                     code, result = self.read()
                     self.assertEqual(1, code)
-                    self.assertIn("Full suite differs from the exact 412 merged HTTP, raster, receipt and evidence cases",
+                    self.assertIn("Full suite differs from the exact 636 merged HTTP, raster, receipt and evidence cases",
                                   result["errors"])
 
     def test_each_private_request_observation_case_must_pass(self):
@@ -283,7 +283,7 @@ class ReceiptEvidenceReaderTests(unittest.TestCase):
                 self.assertEqual(1, len(selected))
                 selected[0].set("outcome", "Failed")
                 counters = tree.find(".//{*}Counters")
-                counters.set("passed", "405")
+                counters.set("passed", str(len(self.full_names)))
                 counters.set("failed", "1")
                 tree.write(path, encoding="utf-8")
                 code, result = self.read()
@@ -323,7 +323,7 @@ class ReceiptEvidenceReaderTests(unittest.TestCase):
         self.trx("full", "full-suite.trx", self.names)
         code, result = self.read()
         self.assertEqual(1, code)
-        self.assertIn("Full suite differs from the exact 412 merged HTTP, raster, receipt and evidence cases", result["errors"])
+        self.assertIn("Full suite differs from the exact 636 merged HTTP, raster, receipt and evidence cases", result["errors"])
         self.trx("full", "full-suite.trx", self.full_names)
         for name in ("executed", "failed", "notExecuted", "warning"):
             with self.subTest(counter=name):
@@ -465,9 +465,34 @@ class ReceiptEvidenceReaderTests(unittest.TestCase):
         return [("Legacy.Maliev.DocumentService.Tests.LegacyPdfHealthHttpTests", method, "0") for method in methods]
 
     @staticmethod
+    def order_label_contract_names():
+        cls = "Legacy.Maliev.DocumentService.Tests.DocumentOrderLabelInputContractTests"
+        methods = [
+            ("ActualAuthenticationAndPermission_PrecedeBodyAdmission", 4),
+            ("ActualProgram_BindsAllTenFieldsBeforeCaptureOnlyRenderer", 3),
+            ("CancellationDuringAsyncDrain_RestoresCallerOwnedBody", 1),
+            ("Cancellation_RestoresOwnedRequestBody", 1),
+            ("CompleteInputFamily_MatchesIndependentOriginalShape", 190),
+            ("EffectiveRequestLimit_CannotBeWidenedByOwnedBuffer", 1),
+            ("FormatterSelection_RequiresExactModelAndExactAction", 1),
+            ("InvalidBodies_ArePrivateAndNeverReachRenderer", 6),
+            ("KnownSourceDifferences_AreNotHiddenByStockTargetReader", 3),
+            ("MalformedSourceValues_AreAbsentFromFormatterLogsAndPublicState", 1),
+            ("NonseekableBody_IsReadAsynchronouslyAndOwnedSpillIsRemoved", 1),
+            ("OverDepthBody_IsRedactedAndNeverReachesRenderer", 1),
+            ("OwnedBuffer_RestoresCallerStreamAndPosition", 1),
+            ("Registration_IsIdempotentAndLeavesOutputAndDomainShapeIntact", 1),
+            ("StockCharsetSelection_IsRetainedAndPrivate", 4),
+        ]
+        names = [(cls, method, str(index)) for method, count in methods for index in range(count)]
+        names.append(("Legacy.Maliev.DocumentService.Tests.DocumentOrderLabelWireTests",
+                      "LegacyWireValues_RenderThroughTheOrderLabelEndpoint", "0"))
+        return names
+
+    @staticmethod
     def sdk_contract_names():
         cls = "Legacy.Maliev.DocumentService.Tests.Workflows.WorkflowContractTests"
-        return [(cls, "BuildAndTest_RejectsUnexpectedSdkVersion", str(index)) for index in range(3)] + [
+        return [(cls, "BuildAndTest_RejectsUnexpectedSdkVersion", str(index)) for index in range(7)] + [
             (cls, "BuildAndTest_RejectsRemovedEffectiveSdkAssertion", "0")]
 
     def test_exact_sdk_contract_executions_cannot_replace_one_another(self):
@@ -480,20 +505,20 @@ class ReceiptEvidenceReaderTests(unittest.TestCase):
                 self.trx("full", "full-suite.trx", names)
                 code, result = self.read()
                 self.assertEqual(1, code)
-                self.assertIn("Full suite differs from the exact 412 merged HTTP, raster, receipt and evidence cases",
+                self.assertIn("Full suite differs from the exact 636 merged HTTP, raster, receipt and evidence cases",
                               result["errors"])
 
     def test_legacy_health_inventory_retains_all401_with_exact_five_new_cases(self):
         rows = json.loads((Path(__file__).resolve().parent.parent / "docs/document-full-test-inventory.json").read_text())
         baseline = [row for row in rows if row["className"] != "Legacy.Maliev.DocumentService.Tests.LegacyPdfHealthHttpTests"]
-        additions = self.sdk_contract_names() + [self.metrics_case, self.rendering_xml_case]
+        additions = self.sdk_contract_names() + self.order_label_contract_names() + [self.metrics_case, self.rendering_xml_case]
         added_methods = {(class_name, method) for class_name, method, _ in additions}
         baseline = [row for row in baseline if (row["className"], row["method"]) not in added_methods]
         canonical = json.dumps(baseline, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
         self.assertEqual("bd110dac0199e2a7292ad58ff5e5399e7a8931b1b931e91800be547707dbb02a", hashlib.sha256(canonical).hexdigest())
         self.assertEqual(401, sum(row["executions"] for row in baseline))
         self.assertEqual(401, len(self.retained_full_names))
-        self.assertEqual(412, len(self.full_names))
+        self.assertEqual(636, len(self.full_names))
         self.assertEqual(sorted(self.health_names() + additions),
                          sorted(name for name in self.full_names if name not in self.retained_full_names))
         code, result = self.read()
@@ -521,7 +546,7 @@ class ReceiptEvidenceReaderTests(unittest.TestCase):
                     self.trx("full", "full-suite.trx", names)
                     code, result = self.read()
                     self.assertEqual(1, code)
-                    self.assertIn("Full suite differs from the exact 412 merged HTTP, raster, receipt and evidence cases", result["errors"])
+                    self.assertIn("Full suite differs from the exact 636 merged HTTP, raster, receipt and evidence cases", result["errors"])
 
     def test_each_legacy_health_case_must_pass_with_reconciled_failure_counters(self):
         for identity in self.health_names():
@@ -534,7 +559,7 @@ class ReceiptEvidenceReaderTests(unittest.TestCase):
                 self.assertEqual(1, len(selected))
                 selected[0].set("outcome", "Failed")
                 counters = tree.find(".//{*}Counters")
-                counters.set("passed", "405")
+                counters.set("passed", str(len(self.full_names)))
                 counters.set("failed", "1")
                 tree.write(path, encoding="utf-8")
                 code, result = self.read()
