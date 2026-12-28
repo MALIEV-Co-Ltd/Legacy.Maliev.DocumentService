@@ -121,6 +121,11 @@
   },
   {
     "className": "Legacy.Maliev.DocumentService.Tests.DocumentHostTransportHttpTests",
+    "method": "DocumentsMetrics_ServesCounterGaugeAndHistogramValues",
+    "executions": 1
+  },
+  {
+    "className": "Legacy.Maliev.DocumentService.Tests.DocumentHostTransportHttpTests",
     "method": "ExplicitCorsPreflight_CompletesBeforeAuthenticationAtTrustedHttpsEdge",
     "executions": 2
   },
