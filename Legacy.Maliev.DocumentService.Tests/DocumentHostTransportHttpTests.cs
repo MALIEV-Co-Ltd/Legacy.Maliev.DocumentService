@@ -1,3 +1,5 @@
+using System.Diagnostics.Metrics;
+using System.Globalization;
 using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Security.Claims;
@@ -14,6 +16,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.IdentityModel.Tokens;
+using OpenTelemetry.Metrics;
 using UglyToad.PdfPig;
 
 namespace Legacy.Maliev.DocumentService.Tests;
@@ -157,6 +160,43 @@ public sealed class DocumentHostTransportHttpTests
         Assert.Equal(allowed ? origin : "", context.Response.Headers.AccessControlAllowOrigin.ToString());
         Assert.Equal(0, context.Response.Headers.WWWAuthenticate.Count);
         Assert.Equal("max-age=2592000", context.Response.Headers["Strict-Transport-Security"].ToString());
+    }
+
+    [Fact]
+    public async Task DocumentsMetrics_ServesCounterGaugeAndHistogramValues()
+    {
+        var prefix = $"document_{Guid.NewGuid():N}";
+        using var meter = new Meter(prefix);
+        await using var factory = Factory();
+        await using var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.ConfigureOpenTelemetryMeterProvider(metrics => metrics.AddMeter(meter.Name))));
+        using var client = host.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+
+        meter.CreateCounter<long>($"{prefix}_pages").Add(7);
+        meter.CreateGauge<double>($"{prefix}_ratio").Record(2.75);
+        meter.CreateHistogram<double>($"{prefix}_duration").Record(0.375);
+
+        client.DefaultRequestHeaders.Accept.ParseAdd("text/plain; version=0.0.4");
+        using var response = await client.GetAsync("/documents/metrics", deadline.Token);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var text = await response.Content.ReadAsStringAsync(deadline.Token);
+        var lines = text.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        Assert.NotEmpty(lines);
+        AssertSample($"{prefix}_pages_total", 7);
+        AssertSample($"{prefix}_ratio", 2.75);
+        AssertSample($"{prefix}_duration_count", 1);
+        AssertSample($"{prefix}_duration_sum", 0.375);
+
+        void AssertSample(string name, double expected)
+        {
+            var line = Assert.Single(lines, row => row.StartsWith(name + " ", StringComparison.Ordinal)
+                || row.StartsWith(name + "{", StringComparison.Ordinal));
+            // Optional scope labels precede the value and an optional timestamp follows it.
+            var offset = line[name.Length] == '{' ? line.IndexOf('}') + 1 : name.Length;
+            var value = line[offset..].TrimStart().Split(' ', 2)[0];
+            Assert.Equal(expected, double.Parse(value, CultureInfo.InvariantCulture));
+        }
     }
 
     [Fact]
