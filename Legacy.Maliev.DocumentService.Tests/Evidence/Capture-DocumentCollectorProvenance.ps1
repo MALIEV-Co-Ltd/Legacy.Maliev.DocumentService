@@ -266,6 +266,11 @@ if ($Phase -eq 'PreTest') {
         . (Join-Path $PSScriptRoot 'Read-DocumentCollectorTrace.ps1')
         . (Join-Path $PSScriptRoot 'Test-DocumentTraceBounds.ps1')
         Test-DocumentTraceBounds
+        . (Join-Path $PSScriptRoot 'Test-DocumentProducerEvidence.ps1')
+        Test-DocumentProducerEnvelope
+        Test-DocumentProducerLauncher
+        Test-DocumentProducerSanitization
+        Test-DocumentProducerReceipt
         $assetsFile = Get-BoundedFile $AssetsPath
         Assert-Child $assetsFile.FullName $repository
         $assets = Get-Content -LiteralPath $assetsFile.FullName -Raw | ConvertFrom-Json
@@ -307,23 +312,30 @@ if ($Phase -eq 'PreTest') {
                 if ($count -gt 0) { $receipt.collectorLoadEvidence += @{ module = $module; diagnosticMentionCount = $count; executionAttributed = $false } }
             }
         }
-        $receipt.collectorTypedTrace = Read-DocumentCollectorTrace -Lines $typedLines -ExpectedTestModule (Join-Path $testDirectory 'Legacy.Maliev.DocumentService.Tests.dll') -ExpectedApplicationModule (Join-Path $testDirectory 'Legacy.Maliev.DocumentService.Application.dll') -ModuleBindings $moduleBindings -CallerVerifiedModuleByteBindings $true
+        $eventProcesses = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        $receipt.collectorTypedTrace = Read-DocumentCollectorTrace -PrivateProcessIds $eventProcesses -Lines $typedLines -ExpectedTestModule (Join-Path $testDirectory 'Legacy.Maliev.DocumentService.Tests.dll') -ExpectedApplicationModule (Join-Path $testDirectory 'Legacy.Maliev.DocumentService.Application.dll') -ModuleBindings $moduleBindings -CallerVerifiedModuleByteBindings $true
         $producerRoot = Join-Path $privateDirectory 'producer'
         $producer = [ordered]@{ status = 'not-observed'; process = $null; snapshots = @(); traceProcessJoinVerified = $false; producerSourceVerified = $false; producerExecutionVerified = $false; evidenceComplete = $false; policyActive = $false; runtimeAccepted = $false; rawNumericalPassed = $false }
         if ([OperatingSystem]::IsLinux() -and [IO.Directory]::Exists($producerRoot)) {
             $producerReceiptBytes = Read-DocumentProducerBytes (Join-Path $producerRoot 'receipt.json') $producerRoot 64KB
             $totalBytes += $producerReceiptBytes.Length
             $capturedProducer = [Text.Encoding]::UTF8.GetString($producerReceiptBytes) | ConvertFrom-Json
-            if ($capturedProducer.schemaVersion -ne 1 -or $capturedProducer.run -cne $receipt.run -or $capturedProducer.attempt -cne $receipt.attempt -or $capturedProducer.status -cnotin @('incomplete','capture-refused','mapped-snapshot')) { throw 'Producer receipt identity invalid.' }
-            $producer.status = $capturedProducer.status
-            if ($capturedProducer.observationStage -cnotin @('startup','diagnostic-envelope','process-epoch','process-user','executable-launcher','managed-launcher','mapped-modules','mapped-file-identity','snapshot-bytes','module-metadata','process-after-snapshot','complete') -or $capturedProducer.refusalCategory -cnotin @('none','managed-launcher','sdk-entry-point','launcher-options','executable-launcher','process-user','path-scope','linked-path','private-owner','startup-registration','mapped-inode-device','stat-timeout','module-identity','snapshot-byte-mismatch','mapped-path-scope','multiple-processes','read-budget','input-byte-bound','input-growth','diagnostic-overbound','diagnostic-empty-pending','diagnostic-truncated','diagnostic-utf8','diagnostic-envelope-grammar','operation-refused')) { throw 'Producer structural categories invalid.' }
-            $producer.observationStage = $capturedProducer.observationStage
-            $producer.refusalCategory = $capturedProducer.refusalCategory
+            if (($capturedProducer.schemaVersion -isnot [long] -and $capturedProducer.schemaVersion -isnot [int]) -or
+                $capturedProducer.schemaVersion -ne 1 -or
+                -not [object]::Equals($capturedProducer.run,$receipt.run) -or
+                -not [object]::Equals($capturedProducer.attempt,$receipt.attempt)) {
+                throw 'Producer receipt identity invalid.'
+            }
+            $state = Read-DocumentProducerState $capturedProducer
+            foreach ($key in $state.Keys) { $producer[$key] = $state[$key] }
             if ($capturedProducer.status -ceq 'mapped-snapshot') {
                 $process = $capturedProducer.process
-                if ($process.processId -cnotmatch '^[1-9][0-9]*$' -or $process.startTicks -cnotmatch '^[0-9]+$' -or $process.sdkVersion -cne '10.0.401' -or $process.processRole -cne 'datacollector.dll' -or $process.sdkScope -cne 'DOTNET_ROOT/sdk/10.0.401' -or $process.sameProcessEpochVerified -ne $true -or $process.sameUserIdVerified -ne $true -or $process.launcherExecutablePathVerified -ne $true -or $process.mappedInodeDeviceBindingVerified -ne $true) { throw 'Producer process receipt invalid.' }
-                if ($process.launcherOptions.exec -isnot [bool] -or $process.launcherOptions.exec -ne $true -or $process.launcherOptions.runtimeConfig -isnot [bool] -or $process.launcherOptions.depsFile -isnot [bool]) { throw 'Producer launcher option receipt invalid.' }
-                $producer.process = @{ processId = $process.processId; processRole = 'datacollector.dll'; startTicks = $process.startTicks; sdkVersion = '10.0.401'; sdkScope = 'DOTNET_ROOT/sdk/10.0.401'; launcherOptions = @{exec=$true;runtimeConfig=$process.launcherOptions.runtimeConfig;depsFile=$process.launcherOptions.depsFile}; sameProcessEpochVerified = $true; sameUserIdVerified = $true; launcherExecutablePathVerified = $true; mappedInodeDeviceBindingVerified = $true; executionAttributed = $false }
+                $producer.process = Read-DocumentProducerProcess $process '11.0.100'
+                $inventory = Read-DocumentSdk11Inventory $env:DOTNET_ROOT $capturedProducer.snapshots ([ref]$totalBytes)
+                if (-not [object]::Equals($process.inventorySha256, $inventory.inventorySha256)) {
+                    throw 'Producer SDK inventory mismatch.'
+                }
+                $producer.sdkInventory = $inventory
                 $seenProducerArtifacts = @{}
                 if (@($capturedProducer.snapshots).Count -lt 5 -or @($capturedProducer.snapshots).Count -gt 10) { throw 'Producer snapshot count invalid.' }
                 foreach ($snapshot in $capturedProducer.snapshots) {
@@ -339,8 +351,7 @@ if ($Phase -eq 'PreTest') {
                     $producer.snapshots += $row
                 }
                 foreach ($module in $documentProducerNames) { if (-not $seenProducerArtifacts.ContainsKey($module)) { throw 'Required mapped producer module absent.' } }
-                $eventProcesses = @($receipt.collectorTypedTrace.events | ForEach-Object processId | Select-Object -Unique)
-                $producer.traceProcessJoinVerified = $eventProcesses.Count -eq 1 -and $eventProcesses[0] -ceq $process.processId
+                $producer.traceProcessJoinVerified = $eventProcesses.Count -eq 1 -and $eventProcesses.Contains($process.processId)
             }
         }
         $receipt.traceProducer = $producer
