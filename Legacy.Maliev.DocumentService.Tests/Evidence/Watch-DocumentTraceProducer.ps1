@@ -63,10 +63,102 @@ function ConvertFrom-DocumentProducerDiagnosticLines([byte[]]$Bytes) {
     }
     return $lines
 }
-function Get-DocumentProducerDiagnosticProcessIds([byte[]]$Bytes) {
+function Get-DocumentEnvelopeShape([string]$Line) {
+    # Called only after the exact collector grammar has refused a complete line.
+    # No part of the original diagnostic is a permissible return value.
+    $shape = @{
+        severity = 'unknown'; header = 'unexpected'; processField = 'unknown'
+        messageFamily = if ($Line -match 'CoverletCoverageDataCollector|Instrumented module:|AssemblyResolver\.OnResolve: Resolved assembly: (coverlet\.(collector|core)|Mono\.Cecil),') { 'relevant' } else { 'other' }
+    }
+    if ($Line -cmatch '^TpTrace ([A-Za-z]{1,16}): 0 : ([^,]*), ') {
+        $level = $Matches[1]
+        $shape.processField = if ($Matches[2] -cmatch '^[1-9][0-9]*\z') { 'positive' } else { 'invalid' }
+        $shape.severity = switch -CaseSensitive ($level) {
+            'Information' { 'information' }
+            'Verbose' { 'verbose' }
+            'Warning' { 'warning' }
+            'Error' { 'error' }
+            default { 'other' }
+        }
+        if ($Line -cmatch '^TpTrace [A-Za-z]{1,16}: 0 : [^,]*, [0-9]+, [0-9]{4}/[0-9]{2}/[0-9]{2}, [0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}, [0-9]+, datacollector\.dll, ') {
+            $shape.header = 'expected'
+        }
+    }
+    return $shape
+}
+function Read-DocumentProducerState($Receipt) {
+    $allowed = @{
+        status = @('incomplete','capture-refused','mapped-snapshot')
+        observationStage = @(
+            'startup','diagnostic-envelope','process-epoch','process-user','executable-launcher',
+            'managed-launcher','mapped-modules','mapped-file-identity','snapshot-bytes','module-metadata',
+            'process-after-snapshot','sdk-inventory','complete'
+        )
+        refusalCategory = @(
+            'none','managed-launcher','sdk-entry-point','launcher-options','executable-launcher',
+            'process-user','path-scope','linked-path','private-owner','startup-registration',
+            'mapped-inode-device','stat-timeout','module-identity','sdk-inventory','snapshot-byte-mismatch',
+            'mapped-path-scope','multiple-processes','read-budget','input-byte-bound','input-growth',
+            'diagnostic-overbound','diagnostic-empty-pending','diagnostic-truncated','diagnostic-utf8',
+            'diagnostic-envelope-grammar','operation-refused'
+        )
+    }
+    $state = @{}
+    foreach ($key in $allowed.Keys) {
+        $value = $Receipt.$key
+        if ($value -isnot [string] -or [Array]::IndexOf($allowed[$key], $value) -lt 0) {
+            throw 'Producer structural categories invalid.'
+        }
+        $state[$key] = $value
+    }
+    if (($state.status -ceq 'mapped-snapshot') -ne ($state.observationStage -ceq 'complete') -or
+        ($state.status -ceq 'mapped-snapshot' -and $state.refusalCategory -cne 'none') -or
+        ($state.status -ceq 'capture-refused' -and $state.refusalCategory -ceq 'none')) {
+        throw 'Inconsistent producer snapshot status.'
+    }
+    $envelope = Read-DocumentEnvelopeRefusal $Receipt
+    if ($null -ne $envelope) { $state.envelope = $envelope }
+    return $state
+}
+function Read-DocumentEnvelopeRefusal($Receipt) {
+    if ($null -eq $Receipt.PSObject.Properties['envelope']) { return $null }
+    $invalid = 'Invalid producer envelope classification.'
+    if (-not [object]::Equals($Receipt.status,'capture-refused') -or
+        -not [object]::Equals($Receipt.observationStage,'diagnostic-envelope') -or
+        -not [object]::Equals($Receipt.refusalCategory,'diagnostic-envelope-grammar') -or
+        $Receipt.envelope -isnot [pscustomobject]) {
+        throw $invalid
+    }
+    $allowed = @{
+        severity = @('information','verbose','warning','error','other','unknown')
+        header = @('expected','unexpected')
+        processField = @('positive','invalid','unknown')
+        messageFamily = @('relevant','other')
+    }
+    $shape = @{}
+    $properties = $Receipt.envelope.PSObject.Properties
+    if (@($properties).Count -ne $allowed.Count) { throw $invalid }
+    foreach ($key in $allowed.Keys) {
+        $property = $properties[$key]
+        if ($null -eq $property -or $property.Name -cne $key -or $property.Value -isnot [string] -or
+            [Array]::IndexOf($allowed[$key], $property.Value) -lt 0) { throw $invalid }
+        $shape[$key] = $property.Value
+    }
+    # These combinations cannot arise on the refusal branch.
+    if (($shape.severity -ceq 'unknown') -ne ($shape.processField -ceq 'unknown') -or
+        ($shape.header -ceq 'expected' -and ($shape.processField -ceq 'unknown' -or
+            ($shape.processField -ceq 'positive' -and $shape.severity -cin @('information','verbose'))))) {
+        throw $invalid
+    }
+    return $shape
+}
+function Get-DocumentProducerDiagnosticProcessIds([byte[]]$Bytes, [hashtable]$Observation = $null) {
     foreach($line in @(ConvertFrom-DocumentProducerDiagnosticLines $Bytes)){
         if($line -cmatch '^TpTrace (?:Information|Verbose): 0 : ([1-9][0-9]*), [0-9]+, [0-9]{4}/[0-9]{2}/[0-9]{2}, [0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}, [0-9]+, datacollector\.dll, .*$'){$Matches[1]}
-        elseif($line.Contains(', datacollector.dll, ',[StringComparison]::Ordinal)){throw 'Producer complete collector envelope invalid.'}
+        elseif($line.Contains(', datacollector.dll, ',[StringComparison]::Ordinal)){
+            if ($null -ne $Observation) { $Observation.envelope = Get-DocumentEnvelopeShape $line }
+            throw 'Producer complete collector envelope invalid.'
+        }
     }
 }
 function Test-DocumentProducerObservationWindow([DateTime]$Deadline,[string]$Root) {
@@ -143,8 +235,40 @@ function Assert-DocumentObserverIdentity([string]$Epoch,[string]$ExpectedEpoch,[
     if($Executable -cne $PwshPath){throw 'Observer executable mismatch.'}
     Assert-DocumentObserverCommand $Command $Root $PwshPath $ScriptPath
 }
-function ConvertFrom-DocumentProducerCommand([byte[]]$Bytes,[string]$DotnetRoot) {
+function ConvertFrom-DocumentProducerCommand([byte[]]$Bytes,[string]$DotnetRoot,[string]$SdkVersion='10.0.401') {
     if($Bytes.Length -gt 16384){throw 'Producer command bound exceeded.'}
+    if ([string]::Equals($SdkVersion, '11.0.100', [StringComparison]::Ordinal)) {
+        # Only the ordered pair observed in the Linux x64 SDK is admitted. Never infer
+        # a version from a command, or fall back to the older optional forms on failure.
+        if ($DotnetRoot -cnotmatch '^/(?:[^/\\\p{Cc}]+/)*[^/\\\p{Cc}]+/?\z' -or
+            @($DotnetRoot.Split('/') | Where-Object { $_ -cin @('.','..') }).Count) {
+            throw 'Invalid producer SDK root.'
+        }
+        if (-not $Bytes.Length -or $Bytes[-1] -ne 0) { throw 'Unexpected producer launcher options.' }
+        $arguments = [Text.UTF8Encoding]::new($false,$true).GetString($Bytes,0,$Bytes.Length-1).Split([char]0)
+        $root = $DotnetRoot.TrimEnd('/')
+        if ($arguments.Count -gt 64 -or $arguments.Count -lt 2 -or
+            -not $arguments[0].Equals("$root/dotnet", [StringComparison]::Ordinal)) {
+            throw 'Unexpected managed producer launcher.'
+        }
+        $folder = "$root/sdk/11.0.100"
+        $options = @('exec','--runtimeconfig',"$folder/datacollector.runtimeconfig.json",
+            '--depsfile',"$folder/datacollector.deps.json")
+        if ($arguments.Count -lt 6) { throw 'Unexpected producer launcher options.' }
+        for ($index = 0; $index -lt $options.Count; $index++) {
+            if (-not $arguments[$index+1].Equals($options[$index],[StringComparison]::Ordinal)) {
+                throw 'Unexpected producer launcher options.'
+            }
+        }
+        if ($arguments.Count -lt 7 -or -not $arguments[6].Equals("$folder/datacollector.dll",[StringComparison]::Ordinal)) {
+            throw 'Unexpected producer SDK entry point.'
+        }
+        return @{ sdkVersion='11.0.100'; entryPoint=$arguments[6]; sdkDirectory=$folder
+            launcherOptions=@{exec=$true;runtimeConfig=$true;depsFile=$true} }
+    }
+    if (-not [string]::Equals($SdkVersion, '10.0.401', [StringComparison]::Ordinal)) {
+        throw 'Unexpected producer SDK entry point.'
+    }
     $arguments=[Text.UTF8Encoding]::new($false,$true).GetString($Bytes).Split([char]0,[StringSplitOptions]::RemoveEmptyEntries)
     if($DotnetRoot -cnotmatch '^/(?:[^/\\]+/)*[^/\\]+/?$' -or @($DotnetRoot.Split('/')|Where-Object {$_ -cin @('.','..')}).Count){throw 'Invalid producer SDK root.'}
     $root=$DotnetRoot.TrimEnd('/')
@@ -167,6 +291,81 @@ function ConvertFrom-DocumentProducerCommand([byte[]]$Bytes,[string]$DotnetRoot)
     }
     if($arguments.Count -le $index -or $arguments[$index] -cne "$sdkDirectory/datacollector.dll"){throw 'Unexpected producer SDK entry point.'}
     return @{sdkVersion=$sdk;entryPoint=$arguments[$index];sdkDirectory=$sdkDirectory;launcherOptions=$options}
+}
+function Read-DocumentSdk11Inventory([string]$DotnetRoot, [array]$Snapshots, [ref]$ReadBytes) {
+    # The complete path and byte inventory is pinned to one reviewed Linux x64 SDK archive.
+    # An installed file is not evidence of a satellite load or of execution.
+    $invalid = 'Producer SDK inventory mismatch.'
+    if (-not [OperatingSystem]::IsLinux() -or
+        [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -ne [Runtime.InteropServices.Architecture]::X64 -or
+        $Snapshots.Count -ne 5) { throw $invalid }
+    $catalog = Read-DocumentProducerBytes (Join-Path $PSScriptRoot 'DocumentCollectorSdk11.json') $PSScriptRoot 32KB
+    $ReadBytes.Value = Add-DocumentProducerReadBudget $ReadBytes.Value $catalog.Length
+    $digest = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($catalog))
+    if ($digest -cne 'DD1BE456990EFC249346437271148A627DEE31FF927915C7FD83C7E5F60E8A8A') { throw $invalid }
+    $profile = [Text.Encoding]::UTF8.GetString($catalog) | ConvertFrom-Json
+    $folder = Join-Path $DotnetRoot $profile.root
+    $present = 0; $absentResources = 0; $absentSymbols = 0
+    foreach ($item in $profile.files) {
+        $path = Join-Path $folder $item.path
+        if (-not $item.present) {
+            # File.Exists also returns false for I/O and access errors. Require actual absence.
+            [void](Assert-DocumentProducerPath $path $DotnetRoot)
+            try { [void][IO.File]::GetAttributes($path) }
+            catch [IO.FileNotFoundException] {
+                if ($item.role -ceq 'resource') { $absentResources++ } else { $absentSymbols++ }
+                continue
+            }
+            throw $invalid
+        }
+        if ($item.role -ceq 'watched-runtime') {
+            $matchesForFile = @($Snapshots | Where-Object { [object]::Equals($_.module, $item.path) })
+            if ($matchesForFile.Count -ne 1) { throw $invalid }
+            $row = $matchesForFile[0]
+            if (-not [object]::Equals($row.mapped, $true) -or -not [object]::Equals($row.extension, 'dll') -or
+                -not [object]::Equals($row.artifact, $item.path) -or -not [object]::Equals($row.sha256, $item.sha256) -or
+                ($row.bytes -isnot [int] -and $row.bytes -isnot [long]) -or $row.bytes -ne $item.bytes) {
+                throw $invalid
+            }
+        }
+        $ReadBytes.Value = Add-DocumentProducerReadBudget $ReadBytes.Value $item.bytes
+        $bytes = Read-DocumentProducerBytes $path $DotnetRoot $item.bytes
+        if ($bytes.Length -ne $item.bytes -or [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)) -cne $item.sha256) {
+            throw $invalid
+        }
+        $present++
+    }
+    return @{
+        inventorySha256=$digest; presentFiles=$present; absentResources=$absentResources
+        absentSymbols=$absentSymbols; resourceLoadVerified=$false
+    }
+}
+function Read-DocumentProducerProcess($Process, [string]$ExpectedSdk) {
+    $invalid = 'Producer process receipt invalid.'
+    if ([Array]::IndexOf(@('10.0.401','11.0.100'),$ExpectedSdk) -lt 0 -or
+        $Process -isnot [pscustomobject] -or $Process.processId -isnot [string] -or
+        $Process.processId -cnotmatch '^[1-9][0-9]*\z' -or $Process.startTicks -isnot [string] -or
+        $Process.startTicks -cnotmatch '^[0-9]+\z' -or
+        -not [object]::Equals($Process.sdkVersion, $ExpectedSdk) -or
+        -not [object]::Equals($Process.sdkScope, "DOTNET_ROOT/sdk/$ExpectedSdk") -or
+        -not [object]::Equals($Process.processRole, 'datacollector.dll') -or
+        -not [object]::Equals($Process.executionAttributed, $false)) { throw $invalid }
+    foreach ($key in @('sameProcessEpochVerified','sameUserIdVerified','launcherExecutablePathVerified','mappedInodeDeviceBindingVerified')) {
+        if (-not [object]::Equals($Process.$key, $true)) { throw $invalid }
+    }
+    $options = $Process.launcherOptions
+    if ($options -isnot [pscustomobject] -or -not [object]::Equals($options.exec, $true) -or
+        $options.runtimeConfig -isnot [bool] -or $options.depsFile -isnot [bool] -or
+        ($ExpectedSdk -ceq '11.0.100' -and (-not $options.runtimeConfig -or -not $options.depsFile))) {
+        throw $invalid
+    }
+    # The caller checks the private process join. Export only the role and verification results.
+    return @{
+        processRole='datacollector.dll'; sdkVersion=$ExpectedSdk; sdkScope="DOTNET_ROOT/sdk/$ExpectedSdk"
+        launcherOptions=@{exec=$true;runtimeConfig=$options.runtimeConfig;depsFile=$options.depsFile}
+        sameProcessEpochVerified=$true; sameUserIdVerified=$true; launcherExecutablePathVerified=$true
+        mappedInodeDeviceBindingVerified=$true; executionAttributed=$false
+    }
 }
 function ConvertFrom-DocumentProducerMap([string]$Line,[string]$SdkDirectory) {
     if($Line.Length -gt 32768){throw 'Producer map line bound exceeded.'}
@@ -196,6 +395,7 @@ function Get-DocumentProducerRefusalCategory([string]$Message) {
         'Mapped file inode/device mismatch.' {return 'mapped-inode-device'}
         'Producer inode process timed out.' {return 'stat-timeout'}
         'Producer metadata module mismatch.' {return 'module-identity'}
+        'Producer SDK inventory mismatch.' {return 'sdk-inventory'}
         'Producer bytes changed during snapshot.' {return 'snapshot-byte-mismatch'}
         'Producer mapping scope invalid.' {return 'mapped-path-scope'}
         'Multiple collector processes; no unique producer binding.' {return 'multiple-processes'}
@@ -280,6 +480,7 @@ function Stop-DocumentProducerObserver([string]$Root) {
 if($Mode -eq 'Library'){return}
 $ErrorActionPreference='Stop'
 if(-not [OperatingSystem]::IsLinux()){throw 'Live producer observation requires hosted Linux.'}
+$observation = @{}
 $status='incomplete';$stage='startup';$refusalCategory='none';$snapshots=@();$processIdentity=$null;$outputRoot=$null;$total=0L
 try {
     Read-DocumentProducerOwner $PrivateDirectory
@@ -304,7 +505,7 @@ try {
             if($bytes.Length -eq 0 -and $seen.Count -eq 0){$refusalCategory='diagnostic-empty-pending'}
             $total=Add-DocumentProducerReadBudget $total $bytes.Length
             if($diagnosticTotal -gt 32MB){throw 'Producer diagnostic aggregate exceeded.'}
-            foreach($claimedProcessId in @(Get-DocumentProducerDiagnosticProcessIds $bytes)){$seen[$claimedProcessId]=$true}
+            foreach($claimedProcessId in @(Get-DocumentProducerDiagnosticProcessIds $bytes $observation)){$seen[$claimedProcessId]=$true}
         }
         if($seen.Count -gt 1){throw 'Multiple collector processes; no unique producer binding.'}
         if($seen.Count -eq 1){
@@ -320,7 +521,7 @@ try {
             if($launcher -cne ([IO.Path]::GetFullPath($env:DOTNET_ROOT).TrimEnd('/')+'/dotnet')){throw 'Producer executable launcher mismatch.'}
             $command=Read-DocumentProducerKernelBytes "/proc/$collectorProcessId/cmdline" 16384
             $stage='managed-launcher'
-            $scope=ConvertFrom-DocumentProducerCommand $command $env:DOTNET_ROOT
+            $scope=ConvertFrom-DocumentProducerCommand $command $env:DOTNET_ROOT '11.0.100'
             [void](Assert-DocumentProducerPath $scope.entryPoint $env:DOTNET_ROOT)
             $stage='mapped-modules'
             $maps=[Text.Encoding]::UTF8.GetString((Read-DocumentProducerKernelBytes "/proc/$collectorProcessId/maps" 4MB))
@@ -353,14 +554,16 @@ try {
                 $stage='process-after-snapshot'
                 if((Read-DocumentProducerEpoch $collectorProcessId) -cne $epoch){throw 'Producer PID epoch changed.'}
                 if((Get-DocumentProducerUid $collectorProcessId) -cne $userId){throw 'Producer user changed.'}
-                $afterCommand=ConvertFrom-DocumentProducerCommand (Read-DocumentProducerKernelBytes "/proc/$collectorProcessId/cmdline" 16384) $env:DOTNET_ROOT
+                $afterCommand=ConvertFrom-DocumentProducerCommand (Read-DocumentProducerKernelBytes "/proc/$collectorProcessId/cmdline" 16384) $env:DOTNET_ROOT '11.0.100'
                 if($scope.entryPoint -cne $afterCommand.entryPoint -or $scope.launcherOptions.runtimeConfig -ne $afterCommand.launcherOptions.runtimeConfig -or $scope.launcherOptions.depsFile -ne $afterCommand.launcherOptions.depsFile){throw 'Producer launcher changed.'}
                 if([IO.FileInfo]::new("/proc/$collectorProcessId/exe").LinkTarget -cne $launcher){throw 'Producer executable changed.'}
                 $afterMaps=[Text.Encoding]::UTF8.GetString((Read-DocumentProducerKernelBytes "/proc/$collectorProcessId/maps" 4MB))
                 $afterMapped=@{}
                 foreach($line in $afterMaps.Split([char]10)){$map=ConvertFrom-DocumentProducerMap $line $scope.sdkDirectory;if($null -ne $map){Add-DocumentProducerMap $afterMapped $map}}
                 foreach($module in $documentProducerNames){if(-not $afterMapped.ContainsKey($module) -or $afterMapped[$module].inode -cne $mapped[$module].inode -or $afterMapped[$module].deviceMajor -ne $mapped[$module].deviceMajor -or $afterMapped[$module].deviceMinor -ne $mapped[$module].deviceMinor){throw 'Producer mapping changed during capture.'}}
-                $processIdentity=@{processId=$collectorProcessId;processRole='datacollector.dll';startTicks=$epoch;sdkVersion=$scope.sdkVersion;sdkScope='DOTNET_ROOT/sdk/10.0.401';launcherOptions=$scope.launcherOptions;sameProcessEpochVerified=$true;sameUserIdVerified=$true;launcherExecutablePathVerified=$true;mappedInodeDeviceBindingVerified=$true;executionAttributed=$false}
+                $stage='sdk-inventory'
+                $inventory = Read-DocumentSdk11Inventory $env:DOTNET_ROOT $snapshots ([ref]$total)
+                $processIdentity=@{inventorySha256=$inventory.inventorySha256;processId=$collectorProcessId;processRole='datacollector.dll';startTicks=$epoch;sdkVersion=$scope.sdkVersion;sdkScope='DOTNET_ROOT/sdk/11.0.100';launcherOptions=$scope.launcherOptions;sameProcessEpochVerified=$true;sameUserIdVerified=$true;launcherExecutablePathVerified=$true;mappedInodeDeviceBindingVerified=$true;executionAttributed=$false}
                 $status='mapped-snapshot';$stage='complete';$refusalCategory='none';break
             }
         }
@@ -372,6 +575,7 @@ finally {
         try {
             Read-DocumentProducerOwner $PrivateDirectory
             $receipt=@{schemaVersion=1;status=$status;observationStage=$stage;refusalCategory=$refusalCategory;run=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;process=$processIdentity;snapshots=$snapshots;readBytes=$total;producerSourceVerified=$false;producerExecutionVerified=$false;effectiveSettingsVerified=$false;transformationVerified=$false;evidenceComplete=$false;policyActive=$false;runtimeAccepted=$false;rawNumericalPassed=$false}
+            if ($observation.ContainsKey('envelope')) { $receipt.envelope = $observation.envelope }
             Write-DocumentProducerBytes (Join-Path $outputRoot 'receipt.json') $outputRoot ([Text.Encoding]::UTF8.GetBytes(($receipt|ConvertTo-Json -Depth 12)))
         } catch { }
     }

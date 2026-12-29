@@ -2,7 +2,8 @@
 # absolute paths, environment values or arbitrary strings. A successful load trace is distinct
 # from a pre-load attempt. Actual producer-byte/source and transformation joins remain required.
 function Read-DocumentCollectorTrace {
-    param([string[]]$Lines,[string]$ExpectedTestModule,[string]$ExpectedApplicationModule,[hashtable]$ModuleBindings,[bool]$CallerVerifiedModuleByteBindings=$false)
+    param([string[]]$Lines,[string]$ExpectedTestModule,[string]$ExpectedApplicationModule,[hashtable]$ModuleBindings,[bool]$CallerVerifiedModuleByteBindings=$false,
+          [Collections.Generic.HashSet[string]]$PrivateProcessIds=$null)
     $events=@();$unrecognizedRelevant=0;$outsideCollector=0
     $structure=[ordered]@{
         envelopeMatchedRelevant=0;envelopeUnmatchedRelevant=0
@@ -61,7 +62,7 @@ function Read-DocumentCollectorTrace {
         # Actual pinned TestPlatformEqtTrace prepends this exact wrapper. Do not accept a
         # generic stripped prefix or naked collector messages as the same protocol.
         if($family -ne 'successfulResolution' -and -not $wrapper){$unrecognizedRelevant++;continue}
-        $entry=[ordered]@{kind=$null;processId=$trace[2];threadId=$trace[3];processRole='datacollector.dll';timestampLocal=($trace[4]+' '+$trace[5]);timestampOffsetKnown=$false;monotonicCounter=$trace[6];executionAttributed=$false}
+        $entry=[ordered]@{kind=$null;processRole='datacollector.dll';executionAttributed=$false}
         if($message -match '^AssemblyResolver\.OnResolve: Resolved assembly: (coverlet\.(?:collector|core)|Mono\.Cecil), Version=([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+), Culture=(neutral|[A-Za-z-]+), PublicKeyToken=(null|[0-9a-f]{16}), from path: (.+)$'){
             $identity=$Matches[1]+', Version='+$Matches[2]+', Culture='+$Matches[3]+', PublicKeyToken='+$Matches[4]
             $path=$Matches[5]
@@ -132,10 +133,12 @@ function Read-DocumentCollectorTrace {
             if($known){$entry.settings=@{includeFilters=@();includeDirectories=@();excludeFilters=@('[coverlet.*]*');excludeFiles=@();excludeAttributes=@();mergeWith=$null;useSourceLink=$false;singleHit=$false;includeTestAssembly=$false;skipAutoProps=$false;doesNotReturnAttributes=@();deterministicReport=$false;excludeAssembliesWithoutSourcesInput=$null;coreDefaultSemanticsVerified=$false}}
         }elseif($message -ceq ("Instrumented module: '"+$ExpectedApplicationModule+"'")){$entry.kind='application-instrumentation-completed';$entry.module='Legacy.Maliev.DocumentService.Application.dll'}
         else{if($family -eq 'successfulResolution'){$structure.bindingMismatchCounts.grammarMismatch++};$unrecognizedRelevant++;continue}
+        # Retain the association privately, only for events admitted by the typed reader.
+        if ($null -ne $PrivateProcessIds) { [void]$PrivateProcessIds.Add($trace[2]) }
         $events+=$entry
         if($events.Count -gt 512){throw 'Typed trace event budget exceeded.'}
     }
     # This is observational evidence only. Do not infer execution from a mention/resolution,
     # nor claim effective completeness without the real producer and downstream settings join.
-    return [ordered]@{schemaVersion=3;events=$events;structuralClassification=$structure;unrecognizedRelevantLineCount=$unrecognizedRelevant;outsideCollectorProcessCount=$outsideCollector;rawDiagnosticsExported=$false;producerBinarySourceVerified=$false;executedCollectorSelectionVerified=$false;effectiveSettingsVerified=$false;transformationVerified=$false;evidenceComplete=$false;policyActive=$false;runtimeAccepted=$false;rawNumericalPassed=$false}
+    return [ordered]@{schemaVersion=4;events=$events;structuralClassification=$structure;unrecognizedRelevantLineCount=$unrecognizedRelevant;outsideCollectorProcessCount=$outsideCollector;rawDiagnosticsExported=$false;producerBinarySourceVerified=$false;executedCollectorSelectionVerified=$false;effectiveSettingsVerified=$false;transformationVerified=$false;evidenceComplete=$false;policyActive=$false;runtimeAccepted=$false;rawNumericalPassed=$false}
 }
