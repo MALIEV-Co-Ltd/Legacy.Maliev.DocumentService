@@ -645,6 +645,11 @@
     "executions": 1
   },
   {
+    "className": "Legacy.Maliev.DocumentService.Tests.StandaloneTextCursorTests",
+    "method": "ConsecutiveSpansAdvanceAndNewlineResetsWithoutChangingLogicalText",
+    "executions": 1
+  },
+  {
     "className": "Legacy.Maliev.DocumentService.Tests.ThaiBahtAmountWordsTests",
     "method": "DecimalEdges_HaveExplicitDisplayWords",
     "executions": 17
